@@ -1,0 +1,682 @@
+{
+  "name": "Jeopolitik Trend Araştırma",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "12b85345-bf10-4867-bd50-e2c1ae34a226",
+      "name": "Günlük Tetik 08:00"
+    },
+    {
+      "parameters": {
+        "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        -144
+      ],
+      "id": "937c20e4-f7d9-4bae-bd2c-0ab67695be26",
+      "name": "Kaynak BBC",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://www.aljazeera.com/xml/rss/all.xml",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "5f588c29-f396-46b0-8404-e7aecbcbfc69",
+      "name": "Kaynak Al Jazeera",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://www.theguardian.com/world/rss",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        176
+      ],
+      "id": "5e383bee-7d5e-4c33-97eb-3792ddcccabd",
+      "name": "Kaynak Guardian",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        464,
+        16
+      ],
+      "id": "57eb411d-9543-4a15-bbb3-2b741d457269",
+      "name": "Kaynakları Birleştir"
+    },
+    {
+      "parameters": {
+        "jsCode": "const simdi = Date.now();\nconst GUN = 24 * 60 * 60 * 1000; // son 24 saat\n\n// Haberin hangi kaynaktan geldiğini linkten anla\nconst kaynakBul = (link = '') => {\n  if (link.includes('bbc.')) return 'BBC';\n  if (link.includes('theguardian.')) return 'Guardian';\n  if (link.includes('aljazeera.')) return 'Al Jazeera';\n  return 'Diğer';\n};\n\nconst gorulen = new Set();\nconst sonuc = [];\n\nfor (const item of $input.all()) {\n  const h = item.json;\n  if (!h.title || !h.link) continue;                  // eksik veriyi at\n\n  const tarih = new Date(h.isoDate || h.pubDate);\n  if (isNaN(tarih) || simdi - tarih > GUN) continue;  // eski haberi at\n\n  if (gorulen.has(h.link)) continue;                  // tekrarı at\n  gorulen.add(h.link);\n\n  sonuc.push({ json: {\n    kaynak: kaynakBul(h.link),\n    baslik: h.title.trim(),\n    ozet: (h.contentSnippet || '').slice(0, 300),\n    link: h.link,\n    tarih: tarih.toISOString(),\n  }});\n}\n\nreturn sonuc;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        16
+      ],
+      "id": "e9b9b341-7e6c-47fb-a6ac-95b58de13f10",
+      "name": "Haberleri Temizle"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Anlam taşımayan yaygın kelimeler\nconst STOP = new Set(['the','a','an','and','or','of','to','in','on','for','with','at','by','from','as','is','are','was','were','be','after','over','into','says','say','said','new','how','why','what','who','its','it','his','her','their','has','have','will','not','but','than','about','amid','up','out','more','live','latest','news','video','watch','we','he','she','they','this','that','could','would','first','last']);\n\n// Başlığı anahtar kelimelere ayır\nconst kelimeler = (metin) => [...new Set(\n  metin.toLowerCase().replace(/[^a-z0-9\\s]/g, ' ')\n    .split(/\\s+/).filter(k => k.length > 2 && !STOP.has(k))\n)];\n\nconst haberler = $input.all().map(i => ({ ...i.json, kelimeler: kelimeler(i.json.baslik) }));\nconst kumeler = [];\n\n// Her haberi en çok benzediği kümeye koy, benzemiyorsa yeni küme aç\nfor (const h of haberler) {\n  let enIyi = null, enIyiSkor = 0;\n  for (const k of kumeler) {\n    for (const u of k.haberler) {\n      const ortak = h.kelimeler.filter(x => u.kelimeler.includes(x)).length;\n      const skor = ortak / Math.min(h.kelimeler.length, u.kelimeler.length || 1);\n      if (ortak >= 2 && skor > enIyiSkor) { enIyiSkor = skor; enIyi = k; }\n    }\n  }\n  if (enIyi && enIyiSkor >= 0.4) enIyi.haberler.push(h);\n  else kumeler.push({ haberler: [h] });\n}\n\nconst TOPLAM_KAYNAK = 3;\n\nconst sonuc = kumeler.map(k => {\n  const kaynaklar = [...new Set(k.haberler.map(h => h.kaynak))];\n\n  // Kümede en sık geçen 3 kelime = konunun anahtar kelimeleri\n  const sayac = {};\n  k.haberler.forEach(h => h.kelimeler.forEach(w => sayac[w] = (sayac[w] || 0) + 1));\n  const anahtar = Object.entries(sayac).sort((a, b) => b[1] - a[1]).slice(0, 3).map(e => e[0]);\n\n  return {\n    konu: k.haberler[0].baslik,\n    anahtarKelimeler: anahtar.join(' '),\n    kaynaklar,\n    haberSayisi: k.haberler.length,\n    kaynakPuani: Math.round(kaynaklar.length / TOPLAM_KAYNAK * 40), // 40 üzerinden\n    haberler: k.haberler.map(h => ({ kaynak: h.kaynak, baslik: h.baslik, link: h.link })),\n  };\n});\n\n// En güçlü 10 konuyu al\nsonuc.sort((a, b) => b.kaynakPuani - a.kaynakPuani || b.haberSayisi - a.haberSayisi);\nreturn sonuc.slice(0, 10).map(json => ({ json }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        16
+      ],
+      "id": "8c84c796-c56b-445d-a057-0db32b3c6910",
+      "name": "Kümele ve Skorla"
+    },
+    {
+      "parameters": {
+        "url": "https://api.gdeltproject.org/api/v2/doc/doc",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $json.anahtarKelimeler }}"
+            },
+            {
+              "name": "mode",
+              "value": "artlist"
+            },
+            {
+              "name": "format",
+              "value": "json"
+            },
+            {
+              "name": "timespan",
+              "value": "24h"
+            },
+            {
+              "name": "maxrecords",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6000
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "gdelt"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1136,
+        16
+      ],
+      "id": "c65b78c3-ff08-412c-9949-3ca3ba3c7686",
+      "name": "GDELT Sorgula",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Kümele ve Skorla'nın çıktısını geri çağır (sıralama aynı)\nconst kumeler = $('Kümele ve Skorla').all();\n\nreturn $input.all().map((item, i) => {\n  let makaleler = [];\n  try {\n    makaleler = JSON.parse(item.json.gdelt || '{}').articles || [];\n  } catch (e) { /* GDELT hata metni döndürdüyse boş say */ }\n\n  const siteler = new Set(makaleler.map(m => m.domain));\n  const ulkeler = new Set(makaleler.map(m => m.sourcecountry).filter(Boolean));\n\n  // 30+ farklı site = tam puan (20)\n  const gdeltPuani = Math.min(Math.round(siteler.size / 30 * 20), 20);\n\n  return { json: {\n    ...kumeler[i].json,\n    gdeltSiteSayisi: siteler.size,\n    gdeltUlkeSayisi: ulkeler.size,\n    gdeltPuani,\n  }};\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        16
+      ],
+      "id": "e1154264-8750-49dc-ba53-8abd928ac88e",
+      "name": "GDELT Puanla"
+    },
+    {
+      "parameters": {
+        "url": "https://trends.google.com/trending/rss?geo=US",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        1584,
+        16
+      ],
+      "id": "83dd62c0-6776-46c2-b5e1-cd2208f76880",
+      "name": "Trends US",
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://trends.google.com/trending/rss?geo=TR",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        1840,
+        16
+      ],
+      "id": "6e902693-db5a-411d-af76-2f6bcf8b1b47",
+      "name": "Trends TR",
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const konular = $('GDELT Puanla').all().map(i => i.json);\n\n// İki ülkenin gündem aramaları (hata verdiyse boş geçer)\nconst trendler = [...$('Trends US').all(), ...$('Trends TR').all()]\n  .map(i => (i.json.title || '').toLowerCase())\n  .filter(Boolean);\n\nconst MAKS = 40 + 20 + 30; // kaynak + gdelt + trends\n\nconst sonuc = konular.map(k => {\n  const metin = k.haberler.map(h => h.baslik).join(' ').toLowerCase();\n  const anahtarlar = k.anahtarKelimeler.split(' ').filter(w => w.length >= 4);\n\n  // Trend terimi haber başlıklarında geçiyor mu, ya da anahtar kelime trendde geçiyor mu?\n  const eslesen = trendler.filter(t =>\n    metin.includes(t) || anahtarlar.some(w => t.includes(w))\n  );\n\n  const trendPuani = Math.min(eslesen.length * 15, 30);\n  const toplam = k.kaynakPuani + k.gdeltPuani + trendPuani;\n\n  return {\n    ...k,\n    trendEslesmeleri: eslesen,\n    trendPuani,\n    ragbetSkoru: Math.round(toplam / MAKS * 100), // yüzde\n  };\n});\n\n// En yüksek 5 aday\nsonuc.sort((a, b) => b.ragbetSkoru - a.ragbetSkoru);\nreturn sonuc.slice(0, 5).map((json, i) => ({ json: { sira: i + 1, ...json } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2064,
+        16
+      ],
+      "id": "67074247-6673-4df5-bdc7-3b255eccb2cf",
+      "name": "Rağbet Skoru"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        2176,
+        224
+      ],
+      "id": "929ab2dc-0bde-4963-9854-e2e439808130",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "obwkleOcpLTJLmZJ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"baslik\": \"Örnek başlık\",\n  \"ozet\": \"Örnek özet cümlesi.\",\n  \"izleyiciSorusu\": \"Örnek soru?\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2416,
+        224
+      ],
+      "id": "3389734f-2690-493c-949b-0b6d0f143aeb",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Aşağıdaki haber kümesini analiz et. Sadece verilen başlıklara dayan, bilgi uydurma.\n\nKonu: {{ $json.konu }}\nKaynaklar: {{ $json.kaynaklar.join(', ') }}\nHaber başlıkları:\n{{ $json.haberler.map(h => '- ' + h.baslik + ' (' + h.kaynak + ')').join('\\n') }}\n\nTürkçe olarak üret:\n- baslik: en fazla 8 kelimelik dikkat çekici başlık\n- ozet: 2-3 cümlelik tarafsız özet\n- izleyiciSorusu: merak uyandıran tek bir soru",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "Sen tarafsız bir jeopolitik haber editörüsün. Yalnızca sana verilen başlıklara dayanırsın, tahmin veya yorum eklemezsin. Her zaman Türkçe yazarsın."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        2288,
+        16
+      ],
+      "id": "e5845009-f0a8-4934-87c0-82536f9dcab6",
+      "name": "Fikir Üret (LLM)"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "=T5xFswhwFoL2NOQH",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tarih": "={{ $now.toFormat('yyyy-MM-dd') }}",
+            "sira": "={{ $('Rağbet Skoru').item.json.sira }}",
+            "baslik": "={{ $json.output.baslik }}",
+            "ozet": "={{ $json.output.ozet }}",
+            "soru": "={{ $json.output.izleyiciSorusu }}",
+            "ragbetSkoru": "={{ $('Rağbet Skoru').item.json.ragbetSkoru }}",
+            "kaynakPuani": "={{ $('Rağbet Skoru').item.json.kaynakPuani }}",
+            "gdeltPuani": "={{ $('Rağbet Skoru').item.json.gdeltPuani }}",
+            "trendPuani": "={{ $('Rağbet Skoru').item.json.trendPuani }}",
+            "kaynaklar": "={{ $('Rağbet Skoru').item.json.kaynaklar.join(', ') }}",
+            "link": "={{ $('Rağbet Skoru').item.json.haberler[0].link }}",
+            "durum": "bekliyor"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tarih",
+              "displayName": "tarih",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "sira",
+              "displayName": "sira",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "baslik",
+              "displayName": "baslik",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "ozet",
+              "displayName": "ozet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "soru",
+              "displayName": "soru",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "ragbetSkoru",
+              "displayName": "ragbetSkoru",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "kaynakPuani",
+              "displayName": "kaynakPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "gdeltPuani",
+              "displayName": "gdeltPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "trendPuani",
+              "displayName": "trendPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "kaynaklar",
+              "displayName": "kaynaklar",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "link",
+              "displayName": "link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "durum",
+              "displayName": "durum",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2656,
+        16
+      ],
+      "id": "6eb337f6-d970-43d3-948c-835e57dccefa",
+      "name": "Adayları Kaydet"
+    },
+    {
+      "parameters": {
+        "jsCode": "const adaylar = $input.all().map(i => i.json);\nconst madalya = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];\nconst ates = s => s >= 60 ? '🔥🔥' : s >= 30 ? '🔥' : '💤';\n\nconst metin =\n  `🌍 *JEOPOLİTİK TREND RAPORU*\\n📅 ${$now.toFormat('yyyy-MM-dd')}\\n\\n` +\n  `🎯 ${adaylar.length} aday bulundu — Rağbet Skoru sırasına göre.\\n` +\n  `👇 Detay için bir adaya dokun.`;\n\n// Her aday bir buton satırı; callback_data'da Data Table id'si taşınıyor\nconst klavye = adaylar.map((a, i) => ([{\n  text: `${madalya[i]} %${a.ragbetSkoru} ${ates(a.ragbetSkoru)} ${a.baslik}`.slice(0, 60),\n  callback_data: `detay:${a.id}`,\n}]));\nklavye.push([{ text: '🔄 Yeniden Çalıştır', callback_data: 'yeniden' }]);\n\nreturn [{ json: {\n  chat_id: '6703202546',\n  text: metin,\n  parse_mode: 'Markdown',\n  reply_markup: { inline_keyboard: klavye },\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        16
+      ],
+      "id": "780a685c-71b6-498d-9acc-297587632ed8",
+      "name": "Raporu Hazırla"
+  
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3104,
+        16
+      ],
+      "id": "5f051bed-9831-4192-933a-68508f72b13f",
+      "name": "Telegram Raporu Gönder"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Günlük Tetik 08:00": {
+      "main": [
+        [
+          {
+            "node": "Kaynak Al Jazeera",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Kaynak BBC",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Kaynak Guardian",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kaynak Al Jazeera": {
+      "main": [
+        [
+          {
+            "node": "Kaynakları Birleştir",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Kaynak Guardian": {
+      "main": [
+        [
+          {
+            "node": "Kaynakları Birleştir",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Kaynak BBC": {
+      "main": [
+        [
+          {
+            "node": "Kaynakları Birleştir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kaynakları Birleştir": {
+      "main": [
+        [
+          {
+            "node": "Haberleri Temizle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Haberleri Temizle": {
+      "main": [
+        [
+          {
+            "node": "Kümele ve Skorla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kümele ve Skorla": {
+      "main": [
+        [
+          {
+            "node": "GDELT Sorgula",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GDELT Sorgula": {
+      "main": [
+        [
+          {
+            "node": "GDELT Puanla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GDELT Puanla": {
+      "main": [
+        [
+          {
+            "node": "Trends US",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trends US": {
+      "main": [
+        [
+          {
+            "node": "Trends TR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trends TR": {
+      "main": [
+        [
+          {
+            "node": "Rağbet Skoru",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rağbet Skoru": {
+      "main": [
+        [
+          {
+            "node": "Fikir Üret (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Fikir Üret (LLM)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Fikir Üret (LLM)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fikir Üret (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Adayları Kaydet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adayları Kaydet": {
+      "main": [
+        [
+          {
+            "node": "Raporu Hazırla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raporu Hazırla": {
+      "main": [
+        [
+          {
+            "node": "Telegram Raporu Gönder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "f6f5571e-7b80-4bcc-812d-831506bc993d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b71972cfd7c2ea2b0cbd8ea6304b7fa3a3da99a041834ce0cbebb8066e815645"
+  },
+  "nodeGroups": [],
+  "id": "1WW8yzNlp3Mjx26A",
+  "tags": []
+}

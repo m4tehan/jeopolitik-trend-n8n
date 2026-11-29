@@ -1,0 +1,632 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "34a2840d-055c-4c73-b3a7-64c341f3633b",
+      "name": "Telegram Trigger",
+      "webhookId": "eb3ca046-ce75-4aa3-a9a2-06535010439f",
+      "credentials": {
+        "telegramApi": {
+          "id": "tHsuiyyvyywwqdtW",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "T5xFswhwFoL2NOQH",
+          "mode": "list",
+          "cachedResultName": "adaylar",
+          "cachedResultUrl": "/projects/7FqqyXb1ntS2SEEB/datatables/T5xFswhwFoL2NOQH"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "=id",
+              "keyValue": "={{ Number($json.callback_query.data.split(':')[1]) }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "e2a00d50-86d4-4674-a3f4-eb652cba12f9",
+      "name": "Adayı Getir"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot9257899145:AAGB_Qzt3Wd1I6tvAWqWjRrrC8yWENTXhgI/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  chat_id: $('Telegram Trigger').item.json.callback_query.message.chat.id,\n  text: '📰 ' + $json.baslik + '\\n\\n' + $json.ozet + '\\n\\n❓ ' + $json.soru + '\\n\\n🔗 ' + $json.link,\n  reply_markup: { inline_keyboard: [[\n    { text: '✅ Onayla', callback_data: 'onay:' + $json.id },\n    { text: '❌ Reddet', callback_data: 'ret:' + $json.id }\n  ]] }\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "2cc5f7d9-1783-4195-a236-c87fdeb7c807",
+      "name": "Detay Gönder"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.callback_query.data }}",
+                    "rightValue": "detay:",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    },
+                    "id": "465f36fe-3fc0-4d92-aabf-45d74a59fc40"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "detay"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "f9fa8046-4654-49a8-b282-a89372c36629",
+                    "leftValue": "={{ $json.callback_query.data }}",
+                    "rightValue": "onay:",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "onay"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "f4fd1a8b-0b68-42e1-b564-3bce000eae88",
+                    "leftValue": "={{ $json.callback_query.data }}",
+                    "rightValue": "ret:",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ret"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "1f3a5a4e-d216-4677-8d82-387704b4570d",
+      "name": "Buton Türü"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot9257899145:AAGB_Qzt3Wd1I6tvAWqWjRrrC8yWENTXhgI/answerCallbackQuery",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ callback_query_id: $('Telegram Trigger').item.json.callback_query.id }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        0
+      ],
+      "id": "dd5b0ead-7f1e-4fb2-9730-622e77ac294a",
+      "name": "Butona Yanıt Ver",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "T5xFswhwFoL2NOQH",
+          "mode": "list",
+          "cachedResultName": "adaylar",
+          "cachedResultUrl": "/projects/7FqqyXb1ntS2SEEB/datatables/T5xFswhwFoL2NOQH"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ Number($('Telegram Trigger').item.json.callback_query.data.split(':')[1]) }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "durum": "=onaylandi"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tarih",
+              "displayName": "tarih",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "sira",
+              "displayName": "sira",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "baslik",
+              "displayName": "baslik",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "ozet",
+              "displayName": "ozet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "soru",
+              "displayName": "soru",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "ragbetSkoru",
+              "displayName": "ragbetSkoru",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "kaynakPuani",
+              "displayName": "kaynakPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "gdeltPuani",
+              "displayName": "gdeltPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "trendPuani",
+              "displayName": "trendPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "kaynaklar",
+              "displayName": "kaynaklar",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "link",
+              "displayName": "link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "durum",
+              "displayName": "durum",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        592,
+        224
+      ],
+      "id": "485e3c7a-d5e8-4a5b-b9cc-ee1e996a963a",
+      "name": "Onayla Kaydet"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/9257899145:AAGB_Qzt3Wd1I6tvAWqWjRrrC8yWENTXhgI/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  chat_id: $('Telegram Trigger').item.json.callback_query.message.chat.id,\n  text: '✅ Aday onaylandı.'\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        224
+      ],
+      "id": "29866a85-c034-4c58-9ae3-e2e682a3b68e",
+      "name": "Onay Bildir"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "T5xFswhwFoL2NOQH",
+          "mode": "list",
+          "cachedResultName": "adaylar",
+          "cachedResultUrl": "/projects/7FqqyXb1ntS2SEEB/datatables/T5xFswhwFoL2NOQH"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ Number($('Telegram Trigger').item.json.callback_query.data.split(':')[1]) }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "durum": "=reddedildi"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tarih",
+              "displayName": "tarih",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "sira",
+              "displayName": "sira",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "baslik",
+              "displayName": "baslik",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "ozet",
+              "displayName": "ozet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "soru",
+              "displayName": "soru",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "ragbetSkoru",
+              "displayName": "ragbetSkoru",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "kaynakPuani",
+              "displayName": "kaynakPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "gdeltPuani",
+              "displayName": "gdeltPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "trendPuani",
+              "displayName": "trendPuani",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "kaynaklar",
+              "displayName": "kaynaklar",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "link",
+              "displayName": "link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "durum",
+              "displayName": "durum",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        464,
+        416
+      ],
+      "id": "92f8ccb1-8114-43fb-89fe-c0536d8ac350",
+      "name": "Reddet Kaydet"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot9257899145:AAGB_Qzt3Wd1I6tvAWqWjRrrC8yWENTXhgI/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  chat_id: $('Telegram Trigger').item.json.callback_query.message.chat.id,\n  text: '❌ Aday reddedildi.'\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        736,
+        416
+      ],
+      "id": "0a825101-7fd5-4155-bd84-f58d4a81165d",
+      "name": "Ret Bildir"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Buton Türü",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adayı Getir": {
+      "main": [
+        [
+          {
+            "node": "Detay Gönder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detay Gönder": {
+      "main": [
+        [
+          {
+            "node": "Butona Yanıt Ver",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buton Türü": {
+      "main": [
+        [
+          {
+            "node": "Adayı Getir",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Onayla Kaydet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reddet Kaydet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Onayla Kaydet": {
+      "main": [
+        [
+          {
+            "node": "Onay Bildir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reddet Kaydet": {
+      "main": [
+        [
+          {
+            "node": "Ret Bildir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "66a33802-695a-420b-bfcf-520f96ae10ba",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b71972cfd7c2ea2b0cbd8ea6304b7fa3a3da99a041834ce0cbebb8066e815645"
+  },
+  "nodeGroups": [],
+  "id": "v9croWujI5oG66O4",
+  "tags": []
+}
