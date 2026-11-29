@@ -1,0 +1,8 @@
+.env
+*.env
+secrets/
+credentials*.json
+*-raw.json
+.DS_Store
+Thumbs.db
+.vscode/
